@@ -8,6 +8,8 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+        with:
+          arch: x64
       - name: WDK check/install
         shell: pwsh
         run: |
@@ -17,4 +19,5 @@ jobs:
         shell: cmd
       - uses: actions/upload-artifact@v4
         with: {name: exe, path: RobRunCheat.exe}
+
 

@@ -20,3 +20,4 @@ popd
 cl /nologo /std:c++17 /EHsc /W4 /O2 /DUNICODE /D_UNICODE src\cheat\main.cpp src\cheat\resolver.cpp src\resource.res /I src\cheat /I src\driver /Fe:RobRunCheat.exe user32.lib d2d1.lib dwrite.lib d3d11.lib dxgi.lib wintrust.lib crypt32.lib advapi32.lib psapi.lib || exit /b 1
 echo BUILD OK
 
+
