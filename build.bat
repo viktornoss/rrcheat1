@@ -2,24 +2,33 @@
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
-set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if not exist "%VSWHERE%" (
-    echo [ERROR] vswhere.exe not found
-    exit /b 1
+REM 1. cl already on PATH? (CI: ilammy/msvc-dev-cmd; local: prior vcvars)
+where cl >nul 2>&1
+if errorlevel 1 (
+    echo cl not on PATH, resolving vcvars64.bat ...
+    set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+    if not exist "%VSWHERE%" (
+        echo [ERROR] vswhere.exe not found
+        exit /b 1
+    )
+    set "VCVARS="
+    for /f "usebackq tokens=*" %%i in (`call "%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find "VC\Auxiliary\Build\vcvars64.bat"`) do set "VCVARS=%%i"
+    if not defined VCVARS (
+        echo [ERROR] vcvars64.bat not found via vswhere
+        exit /b 1
+    )
+    if not exist "%VCVARS%" (
+        echo [ERROR] vcvars64.bat missing: %VCVARS%
+        exit /b 1
+    )
+    call "%VCVARS%"
+    where cl >nul 2>&1 || (echo [ERROR] cl still not on PATH & exit /b 1)
+) else (
+    echo cl on PATH: 
+    where cl
 )
 
-for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find "VC\Auxiliary\Build\vcvars64.bat"`) do set "VCVARS=%%i"
-if not defined VCVARS (
-    echo [ERROR] vcvars64.bat not found via vswhere
-    exit /b 1
-)
-if not exist "%VCVARS%" (
-    echo [ERROR] vcvars64.bat missing: %VCVARS%
-    exit /b 1
-)
-call "%VCVARS%"
-where cl >nul 2>&1 || (echo [ERROR] cl not on PATH & exit /b 1)
-
+REM 2. WDK
 set "WDKBASE=%ProgramFiles(x86)%\Windows Kits\10"
 set "WDKVER="
 for /d %%d in ("%WDKBASE%\Include\10.*") do if exist "%%d\km\fltKernel.h" set "WDKVER=%%~nxd"
