@@ -1,7 +1,21 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
-#include "../driver/EacBypassDrv.h"
+// --- IOCTL + structs (usermode copy, no kernel header) ---
+#include <winioctl.h>
+#define IOCTL_READ_MEMORY            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_WRITE_MEMORY           CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_SET_PROCESS_PROTECTION CTL_CODE(FILE_DEVICE_UNKNOWN, 0x802, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_HIDE_THREAD            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x803, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_HIDE_DRIVER            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_MOUSE_MOVE             CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+typedef struct _RW_REQUEST {
+    ULONG  ProcessId; PVOID Address; PVOID Buffer;
+    SIZE_T Size; SIZE_T BytesTransferred;
+} RW_REQUEST, *PRW_REQUEST;
+typedef struct _PROTECTION_REQUEST { ULONG ProcessId; ULONG ProtectionLevel; } PROTECTION_REQUEST, *PPROTECTION_REQUEST;
+typedef struct _MOUSE_MOVE_REQUEST { LONG dx; LONG dy; } MOUSE_MOVE_REQUEST, *PMOUSE_MOVE_REQUEST;
 
 namespace mem {
     inline HANDLE g_device = INVALID_HANDLE_VALUE;
@@ -60,3 +74,4 @@ namespace mem {
 }
 
 struct Vec3 { float x, y, z; };
+

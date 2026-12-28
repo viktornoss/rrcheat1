@@ -9,7 +9,6 @@ typedef struct _MOUSE_INPUT_DATA {
     LONG   LastY;
     ULONG  ExtraInformation;
 } MOUSE_INPUT_DATA, *PMOUSE_INPUT_DATA;
-
 #define MOUSE_MOVE_RELATIVE 0x0000
 #include "EacBypassDrv.h"
 
@@ -262,4 +261,5 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg) {
     drv->DriverUnload = DriverUnload;
     return STATUS_SUCCESS;
 }
+
 

@@ -1,5 +1,5 @@
 #pragma once
-#include <windows.h>
+#include <ntddk.h>
 
 #define IOCTL_READ_MEMORY            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_WRITE_MEMORY           CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)

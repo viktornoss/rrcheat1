@@ -130,8 +130,8 @@ inline void Overlay::end_frame() {
 
 inline void Overlay::box(float x, float y, float w, float h, D2D1_COLOR_F c) {
     D2D1_RECT_F r = D2D1::RectF(x, y, x + w, y + h);
-    m_rt->DrawRectangle(r, nullptr, 1.5f, c ? nullptr : nullptr);
-    // DrawRectangle needs brush — use FillRectangle for simplicity
+    
+    // DrawRectangle needs brush ??? use FillRectangle for simplicity
     ID2D1SolidColorBrush* brush = nullptr;
     m_rt->CreateSolidColorBrush(c, &brush);
     if (brush) {

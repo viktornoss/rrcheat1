@@ -27,7 +27,7 @@ void Resolver::log(const char* fmt, ...) {
 }
 
 uintptr_t Resolver::find_module(const std::wstring& name, size_t* out_size) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | THCS32_SNAPMODULE32, m_pid);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, m_pid);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     MODULEENTRY32W me{ sizeof(me) };
     uintptr_t base = 0;
@@ -48,7 +48,7 @@ uintptr_t Resolver::scan_mem(uintptr_t start, size_t len, const void* pat, size_
     const size_t CHUNK = 4 * 1024 * 1024;
     std::vector<uint8_t> buf(CHUNK + plen);
     for (size_t off = 0; off < len; off += CHUNK) {
-        size_t to_read = std::min(CHUNK + plen, len - off);
+        size_t to_read = (std::min)(CHUNK + plen, len - off);
         if (!mem::read_bytes(m_pid, start + off, buf.data(), to_read)) continue;
         for (size_t i = 0; i + plen <= to_read; ++i)
             if (memcmp(buf.data() + i, pat, plen) == 0) return start + off + i;
@@ -71,7 +71,7 @@ uintptr_t Resolver::scan_ptr(uintptr_t target) {
             size_t len = mbi.RegionSize;
             uintptr_t base = (uintptr_t)mbi.BaseAddress;
             for (size_t off = 0; off < len; off += CHUNK) {
-                size_t to_read = std::min(CHUNK, len - off);
+                size_t to_read = (std::min)(CHUNK, len - off);
                 if (!mem::read_bytes(m_pid, base + off, buf.data(), to_read)) continue;
                 for (size_t i = 0; i + 8 <= to_read; i += 8) {
                     uint64_t v;

@@ -3,6 +3,7 @@
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <softpub.h>
+#include <softpub.h>
 #include <mscat.h>
 #include <tlhelp32.h>
 #include <cstdio>
@@ -153,7 +154,17 @@ inline bool install_service(const std::wstring& sys_path) {
 
 // --- load driver via NtLoadDriver ---
 inline bool load_driver_service() {
-    typedef NTSTATUS (NTAPI* NtLoadDriver_t)(PUNICODE_STRING);
+    typedef LONG NTSTATUS;
+typedef struct _UNICODE_STRING { USHORT Length; USHORT MaximumLength; PWSTR Buffer; } UNICODE_STRING, *PUNICODE_STRING;
+inline void RtlInitUnicodeString(PUNICODE_STRING dst, PCWSTR src) {
+    if (!src) { dst->Length = dst->MaximumLength = 0; dst->Buffer = nullptr; return; }
+    size_t n = wcslen(src);
+    dst->Length = (USHORT)(n * sizeof(wchar_t));
+    dst->MaximumLength = (USHORT)((n + 1) * sizeof(wchar_t));
+    dst->Buffer = (PWSTR)src;
+}
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+typedef NTSTATUS (NTAPI* NtLoadDriver_t)(PUNICODE_STRING);
     NtLoadDriver_t pLoad = (NtLoadDriver_t)GetProcAddress(
         GetModuleHandleW(L"ntdll.dll"), "NtLoadDriver");
     if (!pLoad) return false;
