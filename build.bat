@@ -2,7 +2,7 @@
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
-REM 1. cl already on PATH? (CI: ilammy/msvc-dev-cmd; local: prior vcvars)
+REM 1. cl on PATH? (CI: ilammy/msvc-dev-cmd; local: prior vcvars)
 where cl >nul 2>&1
 if errorlevel 1 (
     echo cl not on PATH, resolving vcvars64.bat ...
@@ -24,16 +24,22 @@ if errorlevel 1 (
     call "%VCVARS%"
     where cl >nul 2>&1 || (echo [ERROR] cl still not on PATH & exit /b 1)
 ) else (
-    echo cl on PATH: 
+    echo cl on PATH:
     where cl
 )
 
-REM 2. WDK
+REM 2. WDK — pushd first, iterate relative to avoid (x86) inside for-loop parens
 set "WDKBASE=%ProgramFiles(x86)%\Windows Kits\10"
+if not exist "%WDKBASE%\Include" exit /b 1
+
 set "WDKVER="
-for /d %%d in ("%WDKBASE%\Include\10.*") do if exist "%%d\km\fltKernel.h" set "WDKVER=%%~nxd"
+pushd "%WDKBASE%\Include"
+if errorlevel 1 exit /b 1
+for /d %%d in (10.*) do if exist "%%d\km\fltKernel.h" set "WDKVER=%%~nxd"
+popd
+
 if not defined WDKVER (
-    echo [ERROR] WDK km headers not found under %WDKBASE%\Include
+    echo [ERROR] WDK km headers not found
     exit /b 1
 )
 echo WDK: !WDKVER!
