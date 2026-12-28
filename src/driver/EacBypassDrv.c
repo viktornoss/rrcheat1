@@ -1,6 +1,6 @@
+#include <wdm.h>
 #include <ntifs.h>
 #include <ntddk.h>
-#include <wdm.h>
 #include "EacBypassDrv.h"
 
 #define DEVICE_NAME   L"\\Device\\EacBypassDrv"
@@ -12,10 +12,11 @@ typedef struct _PROCESS_PROTECTION_INFORMATION {
     UCHAR ProtectionLevel;
 } PROCESS_PROTECTION_INFORMATION, *PPROCESS_PROTECTION_INFORMATION;
 
-static NTSTATUS DrvCreateClose(PDEVICE_OBJECT, PIRP irp) {
-    irp->IoStatus.Status = STATUS_SUCCESS;
-    irp->IoStatus.Information = 0;
-    IoCompleteRequest(irp, IO_NO_INCREMENT);
+static NTSTATUS DrvCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    UNREFERENCED_PARAMETER(DeviceObject);
+    Irp->IoStatus.Status = STATUS_SUCCESS;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_SUCCESS;
 }
 
@@ -23,17 +24,13 @@ static NTSTATUS DrvReadMem(PREAD_REQ req) {
     PEPROCESS proc = NULL;
     NTSTATUS st = PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req->pid, &proc);
     if (!NT_SUCCESS(st)) return st;
-    KAPC_STATE apc;
-    KeStackAttachProcess(proc, &apc);
-    __try {
-        ProbeForRead((PVOID)req->addr, req->size, 1);
-        ProbeForWrite((PVOID)req->out_ptr, req->size, 1);
-        RtlCopyMemory((PVOID)req->out_ptr, (PVOID)req->addr, req->size);
-        st = STATUS_SUCCESS;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        st = GetExceptionCode();
-    }
-    KeUnstackDetachProcess(&apc);
+
+    SIZE_T copied = 0;
+    st = MmCopyVirtualMemory(
+        proc, (PVOID)req->addr,
+        PsGetCurrentProcess(), (PVOID)req->out_ptr,
+        req->size, KernelMode, &copied);
+
     ObDereferenceObject(proc);
     return st;
 }
@@ -42,17 +39,13 @@ static NTSTATUS DrvWriteMem(PWRITE_REQ req) {
     PEPROCESS proc = NULL;
     NTSTATUS st = PsLookupProcessByProcessId((HANDLE)(ULONG_PTR)req->pid, &proc);
     if (!NT_SUCCESS(st)) return st;
-    KAPC_STATE apc;
-    KeStackAttachProcess(proc, &apc);
-    __try {
-        ProbeForRead((PVOID)req->in_ptr, req->size, 1);
-        ProbeForWrite((PVOID)req->addr, req->size, 1);
-        RtlCopyMemory((PVOID)req->addr, (PVOID)req->in_ptr, req->size);
-        st = STATUS_SUCCESS;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        st = GetExceptionCode();
-    }
-    KeUnstackDetachProcess(&apc);
+
+    SIZE_T copied = 0;
+    st = MmCopyVirtualMemory(
+        PsGetCurrentProcess(), (PVOID)req->in_ptr,
+        proc, (PVOID)req->addr,
+        req->size, KernelMode, &copied);
+
     ObDereferenceObject(proc);
     return st;
 }
@@ -66,7 +59,7 @@ static NTSTATUS DrvSetProtection(PPROT_REQ req) {
         PROCESS_SET_INFORMATION, *PsProcessType, KernelMode, &h);
     if (NT_SUCCESS(st)) {
         PROCESS_PROTECTION_INFORMATION info = { TRUE, (UCHAR)req->level };
-        st = ZwSetInformationProcess(h, 0x3D, &info, sizeof(info));
+        st = ZwSetInformationProcess(h, ProcessProtectionInformation, &info, sizeof(info));
         ZwClose(h);
     }
     ObDereferenceObject(proc);
@@ -82,11 +75,12 @@ static NTSTATUS DrvHideThread(PHIDE_REQ req) {
     return st;
 }
 
-static NTSTATUS DrvDispatch(PDEVICE_OBJECT, PIRP irp) {
-    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(irp);
+static NTSTATUS DrvDispatch(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    UNREFERENCED_PARAMETER(DeviceObject);
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     ULONG code = sp->Parameters.DeviceIoControl.IoControlCode;
     ULONG inLen = sp->Parameters.DeviceIoControl.InputBufferLength;
-    PVOID buf = irp->AssociatedIrp.SystemBuffer;
+    PVOID buf = Irp->AssociatedIrp.SystemBuffer;
     NTSTATUS st = STATUS_INVALID_DEVICE_REQUEST;
 
     switch (code) {
@@ -106,36 +100,37 @@ static NTSTATUS DrvDispatch(PDEVICE_OBJECT, PIRP irp) {
         break;
     }
 
-    irp->IoStatus.Status = st;
-    irp->IoStatus.Information = 0;
-    IoCompleteRequest(irp, IO_NO_INCREMENT);
+    Irp->IoStatus.Status = st;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return st;
 }
 
-static VOID DrvUnload(PDRIVER_OBJECT drv) {
+static VOID DrvUnload(PDRIVER_OBJECT DriverObject) {
     UNICODE_STRING sym;
     RtlInitUnicodeString(&sym, SYMBOLIC_LINK);
     IoDeleteSymbolicLink(&sym);
-    if (drv->DeviceObject)
-        IoDeleteDevice(drv->DeviceObject);
+    if (DriverObject->DeviceObject)
+        IoDeleteDevice(DriverObject->DeviceObject);
 }
 
-NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING) {
+NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
+    UNREFERENCED_PARAMETER(RegistryPath);
     UNICODE_STRING dev, sym;
     PDEVICE_OBJECT devObj = NULL;
     RtlInitUnicodeString(&dev, DEVICE_NAME);
     RtlInitUnicodeString(&sym, SYMBOLIC_LINK);
 
-    NTSTATUS st = IoCreateDevice(drv, 0, &dev, FILE_DEVICE_UNKNOWN,
+    NTSTATUS st = IoCreateDevice(DriverObject, 0, &dev, FILE_DEVICE_UNKNOWN,
         FILE_DEVICE_SECURE_OPEN, FALSE, &devObj);
     if (!NT_SUCCESS(st)) return st;
 
     st = IoCreateSymbolicLink(&sym, &dev);
     if (!NT_SUCCESS(st)) { IoDeleteDevice(devObj); return st; }
 
-    drv->MajorFunction[IRP_MJ_CREATE] = DrvCreateClose;
-    drv->MajorFunction[IRP_MJ_CLOSE]  = DrvCreateClose;
-    drv->MajorFunction[IRP_MJ_DEVICE_CONTROL] = DrvDispatch;
-    drv->DriverUnload = DrvUnload;
+    DriverObject->MajorFunction[IRP_MJ_CREATE] = DrvCreateClose;
+    DriverObject->MajorFunction[IRP_MJ_CLOSE]  = DrvCreateClose;
+    DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = DrvDispatch;
+    DriverObject->DriverUnload = DrvUnload;
     return STATUS_SUCCESS;
 }

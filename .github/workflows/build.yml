@@ -3,7 +3,6 @@ name: build
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -13,10 +12,8 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 30
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -26,20 +23,14 @@ jobs:
       - name: Ensure WDK
         shell: pwsh
         run: |
-          $wdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
-          function Find-Wdk {
-            Get-ChildItem $wdkRoot -Directory -ErrorAction SilentlyContinue |
-              Where-Object { Test-Path (Join-Path $_.FullName 'km\ntifs.h') }
-          }
-          $found = Find-Wdk
+          $wdkRoot = "${env:ProgramFiles(x86)}\Windows Kits\10\Include"
+          $found = Get-ChildItem $wdkRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName 'km\fltKernel.h') }
           if (-not $found) {
-            $pkgs = @('windowsdriverkit11', 'windowsdriverkit10')
-            foreach ($pkg in $pkgs) {
-              Write-Host "WDK missing, installing $pkg"
-              choco install $pkg -y --no-progress --ignore-checksums
-              $found = Find-Wdk
-              if ($found) { break }
-            }
+            Write-Host "WDK not preinstalled, installing windowsdriverkit11..."
+            choco install windowsdriverkit11 -y --no-progress
+            $found = Get-ChildItem $wdkRoot -Directory -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path (Join-Path $_.FullName 'km\fltKernel.h') }
           }
           if (-not $found) { throw 'WDK km headers not found' }
           Write-Host "WDK: $($found.Name -join ', ')"
@@ -48,18 +39,12 @@ jobs:
         shell: cmd
         run: build.bat
 
-      - name: Upload exe
+      - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RobRunCheat-exe
-          path: RobRunCheat.exe
-          if-no-files-found: warn
-
-      - name: Upload driver
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: EacBypassDrv-sys
-          path: src/EacBypassDrv.sys
+          name: rrcheat1-build
+          path: |
+            RobRunCheat.exe
+            src/EacBypassDrv.sys
           if-no-files-found: warn

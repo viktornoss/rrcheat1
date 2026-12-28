@@ -8,6 +8,7 @@
 #include "resolver.hpp"
 #include "signer.hpp"
 #include "overlay.hpp"
+#include "driver_client.hpp"
 
 struct Vec3 { float x, y, z; };
 
@@ -15,6 +16,7 @@ namespace {
 
 Mem g_mem;
 Overlay g_overlay;
+DriverClient g_drv;
 uintptr_t g_entity_list = 0;
 uintptr_t g_view_matrix = 0;
 uintptr_t g_local_player = 0;
@@ -31,7 +33,7 @@ bool world_to_screen(const float mat[16], const Vec3& w, Vec3& out, int sw, int 
 }
 
 void tick() {
-    if (!g_mem.hProcess) return;
+    if (!g_mem.hProcess && !g_drv.hDevice) return;
     float mat[16]{};
     for (int i = 0; i < 16; ++i)
         mat[i] = g_mem.read<float>(g_view_matrix + i * 4);
@@ -62,6 +64,13 @@ void render_loop() {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    if (g_drv.open()) {
+        g_mem.set_driver(&g_drv);
+        OutputDebugStringW(L"[RobRunCheat] driver connected\n");
+    } else {
+        OutputDebugStringW(L"[RobRunCheat] driver unavailable, ReadProcessMemory fallback\n");
+    }
+
     if (!g_mem.attach(L"RobloxPlayerBeta.exe")) {
         MessageBoxW(nullptr, L"process not found", L"RobRunCheat", MB_OK | MB_ICONERROR);
         return 1;
@@ -77,5 +86,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     render_loop();
     g_overlay.destroy();
     g_mem.detach();
+    g_drv.close();
     return 0;
 }
