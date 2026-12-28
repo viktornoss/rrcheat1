@@ -1,77 +1,78 @@
 #pragma once
 #include <windows.h>
+#include <tlhelp32.h>
 #include <cstdint>
-// --- IOCTL + structs (usermode copy, no kernel header) ---
-#include <winioctl.h>
-#define IOCTL_READ_MEMORY            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#define IOCTL_WRITE_MEMORY           CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#define IOCTL_SET_PROCESS_PROTECTION CTL_CODE(FILE_DEVICE_UNKNOWN, 0x802, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#define IOCTL_HIDE_THREAD            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x803, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#define IOCTL_HIDE_DRIVER            CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#define IOCTL_MOUSE_MOVE             CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#include <string>
+#include <vector>
 
-typedef struct _RW_REQUEST {
-    ULONG  ProcessId; PVOID Address; PVOID Buffer;
-    SIZE_T Size; SIZE_T BytesTransferred;
-} RW_REQUEST, *PRW_REQUEST;
-typedef struct _PROTECTION_REQUEST { ULONG ProcessId; ULONG ProtectionLevel; } PROTECTION_REQUEST, *PPROTECTION_REQUEST;
-typedef struct _MOUSE_MOVE_REQUEST { LONG dx; LONG dy; } MOUSE_MOVE_REQUEST, *PMOUSE_MOVE_REQUEST;
+class Mem {
+public:
+    HANDLE hProcess = nullptr;
+    DWORD pid = 0;
+    uintptr_t base = 0;
 
-namespace mem {
-    inline HANDLE g_device = INVALID_HANDLE_VALUE;
-
-    inline bool attach() {
-        g_device = CreateFileW(L"\\\\.\\EacBypassDrv",
-            GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        return g_device != INVALID_HANDLE_VALUE;
+    bool attach(const wchar_t* name) {
+        pid = find_pid(name);
+        if (!pid) return false;
+        hProcess = OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE |
+                               PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION,
+                               FALSE, pid);
+        if (!hProcess) return false;
+        base = module_base(pid, name);
+        return base != 0;
     }
 
-    inline bool raw(ULONG pid, PVOID addr, PVOID buf, SIZE_T size, bool write) {
-        RW_REQUEST req{ pid, addr, buf, size, 0 };
-        DWORD bytes = 0;
-        return DeviceIoControl(g_device,
-            write ? IOCTL_WRITE_MEMORY : IOCTL_READ_MEMORY,
-            &req, sizeof(req), &req, sizeof(req), &bytes, nullptr) != 0
-            && req.BytesTransferred == size;
+    void detach() {
+        if (hProcess) { CloseHandle(hProcess); hProcess = nullptr; }
+        pid = 0; base = 0;
     }
 
-    inline bool read_bytes(ULONG pid, uintptr_t addr, void* buf, SIZE_T size) {
-        return raw(pid, reinterpret_cast<PVOID>(addr), buf, size, false);
+    template<typename T>
+    T read(uintptr_t addr) const {
+        T v{};
+        ReadProcessMemory(hProcess, (LPCVOID)addr, &v, sizeof(T), nullptr);
+        return v;
     }
 
-    template <typename T>
-    inline T read(ULONG pid, uintptr_t addr) {
-        T out{};
-        raw(pid, reinterpret_cast<PVOID>(addr), &out, sizeof(T), false);
-        return out;
+    template<typename T>
+    bool write(uintptr_t addr, T v) const {
+        return WriteProcessMemory(hProcess, (LPVOID)addr, &v, sizeof(T), nullptr) != FALSE;
     }
 
-    template <typename T>
-    inline bool write(ULONG pid, uintptr_t addr, const T& value) {
-        return raw(pid, reinterpret_cast<PVOID>(addr),
-                   const_cast<T*>(&value), sizeof(T), true);
+    std::vector<uint8_t> read_bytes(uintptr_t addr, size_t n) const {
+        std::vector<uint8_t> buf(n);
+        ReadProcessMemory(hProcess, (LPCVOID)addr, buf.data(), n, nullptr);
+        return buf;
     }
 
-    inline bool mouse_move(LONG dx, LONG dy) {
-        MOUSE_MOVE_REQUEST req{ dx, dy };
-        DWORD bytes = 0;
-        return DeviceIoControl(g_device, IOCTL_MOUSE_MOVE,
-            &req, sizeof(req), &req, sizeof(req), &bytes, nullptr) != 0;
+    static DWORD find_pid(const wchar_t* name) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE) return 0;
+        PROCESSENTRY32W pe{ sizeof(pe) };
+        DWORD found = 0;
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                if (_wcsicmp(pe.szExeFile, name) == 0) { found = pe.th32ProcessID; break; }
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+        return found;
     }
 
-    inline bool set_protection(ULONG pid, ULONG level) {
-        PROTECTION_REQUEST req{ pid, level };
-        DWORD bytes = 0;
-        return DeviceIoControl(g_device, IOCTL_SET_PROCESS_PROTECTION,
-            &req, sizeof(req), &req, sizeof(req), &bytes, nullptr) != 0;
+    static uintptr_t module_base(DWORD pid, const wchar_t* name) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+        if (snap == INVALID_HANDLE_VALUE) return 0;
+        MODULEENTRY32W me{ sizeof(me) };
+        uintptr_t base = 0;
+        if (Module32FirstW(snap, &me)) {
+            do {
+                if (_wcsicmp(me.szModule, name) == 0) {
+                    base = (uintptr_t)me.modBaseAddr;
+                    break;
+                }
+            } while (Module32NextW(snap, &me));
+        }
+        CloseHandle(snap);
+        return base;
     }
-
-    inline void hide_driver() {
-        DWORD bytes = 0;
-        DeviceIoControl(g_device, IOCTL_HIDE_DRIVER, nullptr, 0, nullptr, 0, &bytes, nullptr);
-    }
-}
-
-struct Vec3 { float x, y, z; };
-
+};

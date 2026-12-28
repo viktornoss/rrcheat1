@@ -1,32 +1,65 @@
-﻿name: Build
-on: [workflow_dispatch, push]
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  b:
+  build:
     runs-on: windows-2022
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: WDK check/install
+
+      - name: Ensure WDK
         shell: pwsh
         run: |
-          $ok = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path "$($_.FullName)\km\ntifs.h" }
-          if (-not $ok) { choco install windowsdriverkit10 -y --no-progress --ignore-checksums }
+          $wdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+          function Find-Wdk {
+            Get-ChildItem $wdkRoot -Directory -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path (Join-Path $_.FullName 'km\ntifs.h') }
+          }
+          $found = Find-Wdk
+          if (-not $found) {
+            $pkgs = @('windowsdriverkit11', 'windowsdriverkit10')
+            foreach ($pkg in $pkgs) {
+              Write-Host "WDK missing, installing $pkg"
+              choco install $pkg -y --no-progress --ignore-checksums
+              $found = Find-Wdk
+              if ($found) { break }
+            }
+          }
+          if (-not $found) { throw 'WDK km headers not found' }
+          Write-Host "WDK: $($found.Name -join ', ')"
+
       - name: Build
         shell: cmd
         run: build.bat
+
       - name: Upload exe
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: exe
+          name: RobRunCheat-exe
           path: RobRunCheat.exe
           if-no-files-found: warn
-      - name: Upload sys if built
+
+      - name: Upload driver
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sys
+          name: EacBypassDrv-sys
           path: src/EacBypassDrv.sys
           if-no-files-found: warn

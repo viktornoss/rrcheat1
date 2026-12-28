@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure WDK
+        shell: pwsh
+        run: |
+          $wdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+          function Find-Wdk {
+            Get-ChildItem $wdkRoot -Directory -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path (Join-Path $_.FullName 'km\ntifs.h') }
+          }
+          $found = Find-Wdk
+          if (-not $found) {
+            $pkgs = @('windowsdriverkit11', 'windowsdriverkit10')
+            foreach ($pkg in $pkgs) {
+              Write-Host "WDK missing, installing $pkg"
+              choco install $pkg -y --no-progress --ignore-checksums
+              $found = Find-Wdk
+              if ($found) { break }
+            }
+          }
+          if (-not $found) { throw 'WDK km headers not found' }
+          Write-Host "WDK: $($found.Name -join ', ')"
+
+      - name: Build
+        shell: cmd
+        run: build.bat
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if (-not $tag) { $tag = 'manual' }
+          $zip = "rrcheat1-$tag.zip"
+          $files = @('RobRunCheat.exe', 'src\EacBypassDrv.sys') |
+            Where-Object { Test-Path $_ }
+          if ($files.Count -eq 0) { throw 'no build artifacts to package' }
+          Compress-Archive -Path $files -DestinationPath $zip -Force
+          Write-Host "Packaged: $zip"
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rrcheat1-${{ github.ref_name }}.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rrcheat1-release
+          path: rrcheat1-*.zip
+          if-no-files-found: warn
