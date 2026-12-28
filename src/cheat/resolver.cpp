@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <vector>
 #include <algorithm>
+#include <cstring>
 #include <tlhelp32.h>
 
 std::string Resolver::read_cstr(uintptr_t addr) {
@@ -190,3 +191,4 @@ bool Resolver::resolve() {
 }
 
 Resolver::Resolver(ULONG pid) : m_pid(pid) {}
+

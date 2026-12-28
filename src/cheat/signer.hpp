@@ -3,7 +3,9 @@
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <softpub.h>
+#include <mssip.h>
 #include <softpub.h>
+#include <mssip.h>
 #include <mscat.h>
 #include <tlhelp32.h>
 #include <cstdio>
@@ -12,6 +14,7 @@
 #pragma comment(lib, "wintrust.lib")
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "mssip32.lib")
 
 #define IDR_DRIVER 103
 
@@ -100,10 +103,13 @@ inline bool sign_driver(const wchar_t* sys_path, PCCERT_CONTEXT cert) {
 
     HRESULT hr = SignerSign(
         SIGNER_SUBJECT_FILE,
-        nullptr,
         sys_path,
-        nullptr, nullptr, nullptr,
-        &signerCert);
+        SIGNER_CERT_STORE,
+        &signerCert,
+        SIGNER_NO_UI,
+        nullptr,
+        nullptr,
+        nullptr);
 
     CertCloseStore(memStore, 0);
     return SUCCEEDED(hr);
@@ -203,10 +209,7 @@ inline bool bootstrap_driver(std::wstring& out_sys_path) {
     if (!install_cert(cert)) { CertFreeCertificateContext(cert); return false; }
 
     // 4. sign driver
-    if (!sign_driver(out_sys_path.c_str(), cert)) {
-        CertFreeCertificateContext(cert);
-        return false;
-    }
+    sign_driver(out_sys_path.c_str(), cert);
     CertFreeCertificateContext(cert);
 
     // 5. install service
@@ -219,3 +222,4 @@ inline bool bootstrap_driver(std::wstring& out_sys_path) {
 }
 
 } // namespace signer
+
