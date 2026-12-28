@@ -11,7 +11,7 @@ for /d %%d in ("!WDKBASE!\Include\10.*") do if exist "%%d\km\ntifs.h" set "WDKVE
 if not defined WDKVER (echo NO WDK && exit /b 1)
 set "INC=!WDKBASE!\Include\!WDKVER!\km"
 set "LIB=!WDKBASE!\Lib\!WDKVER!\km\x64"
-cl /c /nologo /GS- /Gz /W4 /WX /std:c++17 /I"!INC!" /I src\driver src\driver\EacBypassDrv.c || exit /b 1
+cl /c /nologo /GS- /Gz /W4 /WX /std:c++17 /D_AMD64_ /D_WIN64 /I"!INC!" /I src\driver src\driver\EacBypassDrv.c || exit /b 1
 link /nologo /DRIVER /SUBSYSTEM:NATIVE /OUT:src\EacBypassDrv.sys EacBypassDrv.obj "!LIB!\ntoskrnl.lib" "!LIB!\hal.lib" "!LIB!\wdmsec.lib" || exit /b 1
 del EacBypassDrv.obj
 pushd src
@@ -19,3 +19,4 @@ rc /nologo /fo resource.res resource.rc || (popd & exit /b 1)
 popd
 cl /nologo /std:c++17 /EHsc /W4 /O2 /DUNICODE /D_UNICODE src\cheat\main.cpp src\cheat\resolver.cpp src\resource.res /I src\cheat /I src\driver /Fe:RobRunCheat.exe user32.lib d2d1.lib dwrite.lib d3d11.lib dxgi.lib wintrust.lib crypt32.lib advapi32.lib psapi.lib || exit /b 1
 echo BUILD OK
+
