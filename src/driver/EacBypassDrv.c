@@ -1,6 +1,22 @@
 #include <ntifs.h>
 #include <ntddk.h>
-#include <mouclass.h>
+typedef struct _MOUSE_INPUT_DATA {
+    USHORT UnitId;
+    USHORT Flags;
+    union {
+        ULONG Buttons;
+        struct {
+            USHORT ButtonFlags;
+            USHORT ButtonData;
+        };
+    };
+    ULONG  RawButtons;
+    LONG   LastX;
+    LONG   LastY;
+    ULONG  ExtraInformation;
+} MOUSE_INPUT_DATA, *PMOUSE_INPUT_DATA;
+
+#define MOUSE_MOVE_RELATIVE 0x0000
 #include "EacBypassDrv.h"
 
 #pragma warning(disable: 4201)
