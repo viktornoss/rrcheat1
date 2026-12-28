@@ -3,13 +3,7 @@
 typedef struct _MOUSE_INPUT_DATA {
     USHORT UnitId;
     USHORT Flags;
-    union {
-        ULONG Buttons;
-        struct {
-            USHORT ButtonFlags;
-            USHORT ButtonData;
-        };
-    };
+    ULONG  Buttons;
     ULONG  RawButtons;
     LONG   LastX;
     LONG   LastY;
@@ -268,3 +262,4 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg) {
     drv->DriverUnload = DriverUnload;
     return STATUS_SUCCESS;
 }
+
